@@ -1,7 +1,6 @@
 '''Reads a 3d label image, outputs a Startdist3D pickle containing star-convex geometry'''
 import numpy as np
 import json
-import pickle
 import sys
 
 from glob import glob
@@ -55,13 +54,13 @@ numRays = 96
 anisotropy = (1.0/voxelAnisotropy,1.0,1.0) # # check anisotropy matches correct image axes
 rays = Rays_GoldenSpiral(numRays, anisotropy=anisotropy)
 
-#imFiles = glob(directory+'/*.tif')
-imFiles = glob(directory+'/*.npy')
+# Numpy arrays with cellpose flows produced by github.com/mouseland/cellpose ,with file names ending in `_seg.npy`
+# File names of form `tile__H000_V001_CELLPOSE-LABELS_seg.npy`
+imFiles = glob(directory+'/*_seg.npy')
 
 for imFile in imFiles:
     print(f'Processing image tile: {imFile}', end= ' ', flush=True)
-
-    #lbl = imread(imFile)
+    
     imageData = np.load(imFile, allow_pickle=True).item()
     flows = imageData['flows']
     masks = imageData['masks'] 
@@ -93,11 +92,11 @@ for imFile in imFiles:
         nucleusProbabilites.append(prob)
 
     nucleusGeometry = {}
-    nucleusGeometry['points'] = points
-    nucleusGeometry['rays_vertices'] = rays.vertices
-    nucleusGeometry['dist'] = dist
-    nucleusGeometry['rays_faces'] = rays.faces
-    nucleusGeometry['prob'] = np.array([p for p in nucleusProbabilites])
+    nucleusGeometry['points'] = points.tolist() # int
+    nucleusGeometry['rays_vertices'] = np.around(rays.vertices,3).tolist() #round 3 digits after decimal point
+    nucleusGeometry['dist'] = np.around(dist,1).tolist() #round to 1 digit after decimal point
+    nucleusGeometry['rays_faces'] = rays.faces.tolist() 
+    nucleusGeometry['prob'] = [round(p,2) for p in nucleusProbabilites] # round to 3 digits after decimal point
     print('.',end= '', flush=True)
-    pickle.dump( nucleusGeometry, open( imFile+'.pickle', "wb" ) )  #TODO: replace with JSON; fix file name (currently `tile__H000_V001_CELLPOSE-LABELS_seg.npy.pickle`)!
+    json.dump( nucleusGeometry, open( imFile[:-8]+'_starconvexGeometry.json', "w", encoding='utf-8' ), indent=4)  
     print(' ', flush=True)

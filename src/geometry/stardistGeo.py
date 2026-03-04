@@ -1,7 +1,7 @@
 import numpy as np
 from numba import njit
 from scipy.spatial import ConvexHull
-# Extracting functions (for surface reconstruction from label images )from https://github.com/stardist/stardist/tree/0.6.2/stardist to circumvent numpy.distutils version issue instardist package
+# Extracting functions (for surface reconstruction from label images )from https://github.com/stardist/stardist/tree/0.6.2/stardist to circumvent numpy.distutils version issue in stardist package
 
 # From https://github.com/stardist/stardist/blob/810dec4727e8e8bf05bd9620f91a3a0dd70de289/stardist/rays3d.py#L19C1-L140C1
 class Rays_Base(object):
@@ -227,7 +227,7 @@ def _py_star_dist3D(img, rays, grid=(1,1,1)):
     return numba_star_dist3D(img,dst,dzs,dys,dxs,grid,dst_shape)    
 
 #@njit(parallel=True) # no transformation for parallel execution possible (warnings.warn(errors.NumbaPerformanceWarning(....)))!
-# Estimated speed-up: 1500x
+# Estimated numba speed-up: 1500x
 @njit 
 def numba_star_dist3D(img,dst,dzs,dys,dxs,grid,dst_shape):
     for i in range(dst_shape[0]):        

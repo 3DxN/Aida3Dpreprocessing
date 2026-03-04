@@ -1,6 +1,7 @@
 import math
 import numpy as np
 from scipy.spatial import distance_matrix, ConvexHull
+from scipy.spatial._qhull import QhullError
 from geometryProcessor import ellipsoid_fit
 from termcolor import colored
 #import itertools
@@ -20,9 +21,13 @@ def computeVolumes(nucleusCollectionVertices):
     nucleusVolumes = []    
     for nucleusVertices in nucleusCollectionVertices:
         #pVertexData = np.array([[x[0][0],x[0][1],x[0][2]] for x in nucleusVertices])
-        pVertexData = np.array([[x[0],x[1],x[2]] for x in nucleusVertices])        
-        hull = ConvexHull(pVertexData)               
-        nucleusVolumes.append(hull.volume)
+        pVertexData = np.array([[x[0],x[1],x[2]] for x in nucleusVertices])      
+        try:  
+            hull = ConvexHull(pVertexData)               
+            nucleusVolumes.append(hull.volume)
+        except QhullError as ex:
+            print("scipy ConvecHull error:", ex)
+            nucleusVolumes.append(-1)
     return nucleusVolumes
 
 

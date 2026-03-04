@@ -60,17 +60,17 @@ Parameter 0 indicates anisotropy read from file tileArrangement.json
 
 4. Construct meshes
 ```
-python src/geometry/extractVisData.py --inDir data/CellposeSegementations --tileFile data/features/tileArrangement.json --outDir data/CellposeSegementations/
+python src/geometry/meshFromStarconvex.py --inDir data/CellposeSegementations --tileFile data/features/tileArrangement.json --outDir data/CellposeSegementations/
 ```
 
-4. Run CD8/GH2AX analysis
+5. Run CD8/GH2AX analysis
 ```
 python src/proximityAnalysis/analyze_multi.py 
 
 ```
 Note: Set parameters in file `src/proximityAnalysis/config.py` (to be replaced by `argparse` interface)
 
-5. Plot results
+6. Plot results
 ```
 python src/proximityAnalysis/plotRatios.py 
 usage: PlotRatios [-h] [-p PLOT_OUTPUT_FORMAT] [-c [CLASSLIST ...]] [--num_pseudo_classes NUM_PSEUDO_CLASSES]

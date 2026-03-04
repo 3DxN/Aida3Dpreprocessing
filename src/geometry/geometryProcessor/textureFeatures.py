@@ -20,22 +20,22 @@ from scipy.ndimage import distance_transform_edt
 Omitting features discussed previously: Chromatin content (sum of DAPI channel voxel values in segmented volume), Gabor filter based features.
 """
 
-def cellBoundingBoxes(pickledData, zAnisotropy):
+def cellBoundingBoxes(starconvexGeometry, zAnisotropy):
 
     zAnisotropyReverseTransform = np.array([[1/zAnisotropy,0,0],[0,1,0],[0,0,1]])    
 
-    starCenters_origAnisotropy = pickledData['points']
-    starCenters = np.dot(pickledData['points'], zAnisotropyReverseTransform)
+    starCenters_origAnisotropy = np.array(starconvexGeometry['points'])
+    starCenters = np.dot(np.array(starconvexGeometry['points']), zAnisotropyReverseTransform)
     print ('starCenters.shape', starCenters.shape)
-    dists = pickledData['dist'] #96 entries
+    dists = np.array(starconvexGeometry['dist']) # default 96 entries
     print ('dists.shape', dists.shape)
-    ray_verts_origAnisotropy = pickledData['rays_vertices']
-    ray_verts = np.dot(pickledData['rays_vertices'], zAnisotropyReverseTransform)
+    ray_verts_origAnisotropy = np.array(starconvexGeometry['rays_vertices'])
+    ray_verts = np.dot(np.array(starconvexGeometry['rays_vertices']), zAnisotropyReverseTransform)
     print ('ray_verts' , ray_verts.shape)
-    ray_faces = pickledData['rays_faces']
+    ray_faces = np.array(starconvexGeometry['rays_faces'])
     print ('ray_faces', ray_faces.shape)
 
-    cellPosteriors = pickledData['prob']
+    cellPosteriors = np.array(starconvexGeometry['prob'])
     print ('cellPosteriors', cellPosteriors.shape, cellPosteriors)
 
     cellBoundingBoxesAtSrcImageScale = []
