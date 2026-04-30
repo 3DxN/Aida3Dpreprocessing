@@ -52,14 +52,25 @@ Imaris data is assumed to include a metadata `xml` file describing the geometric
 python src/segmentation/predCellpose3D.py --inDir data/TIFFtiles/ --outDir data/CellposeSegementations --tileJsonFilename data/features/tileArrangement.json
 ```
 
-3. Run CD8/GH2AX analysis
+3. Generate star-convex gemometry
+```
+python src/geometry/labels2starconvex3D.py data/CellposeSegementations 0 data/features/tileArrangement.json  
+```
+Parameter 0 indicates anisotropy read from file tileArrangement.json
+
+4. Construct meshes
+```
+python src/geometry/meshFromStarconvex.py --inDir data/CellposeSegementations --tileFile data/features/tileArrangement.json --outDir data/CellposeSegementations/
+```
+
+5. Run CD8/GH2AX analysis
 ```
 python src/proximityAnalysis/analyze_multi.py 
 
 ```
 Note: Set parameters in file `src/proximityAnalysis/config.py` (to be replaced by `argparse` interface)
 
-4. Plot results
+6. Plot results
 ```
 python src/proximityAnalysis/plotRatios.py 
 usage: PlotRatios [-h] [-p PLOT_OUTPUT_FORMAT] [-c [CLASSLIST ...]] [--num_pseudo_classes NUM_PSEUDO_CLASSES]
@@ -68,8 +79,15 @@ PlotRatios: error: the following arguments are required: pct_cd8_json_file, pct_
 ```
 e.g.,
 ```
-python src/proximityAnalysis/plotRatios.py pct_cd8_2026_02_19-11_24_40.json pct_gh2ax_2026_02_19-10_55_23.json mean_intensity_gh2ax_2026_02_19-11_24_40.json -c control control -p pdf
+python src/proximityAnalysis/plotRatios.py pct_cd8_2026_02_19-11_24_40.json pct_gh2ax_2026_02_19-10_55_23.json mean_intensity_gh2ax_2026_02_19-11_24_40.json -c control treated -p pdf
 ```
+
+7. Generate image data for visualisation in AIDA-3D
+```
+python src/tiling2D/stitch2DTiles.py   data/features/tileArrangement.json [OUTPUT_PATH] --hne-dir data/TIFFtiles.ERASE --signal-dir data/CellposeSegmentations --save-stitched-webp
+```
+Parameter `save-stitched-webp` writes output to `webp` format as well as `dzi`. Useful for inspection without dzi viewer.
+
 
 ## Snakemake workflow
 

@@ -3,7 +3,6 @@ import os
 import sys
 import json
 import math
-import pickle
 import numpy as np
 #import vtk
 from glob import glob
@@ -11,6 +10,8 @@ from geometryProcessor import gltfEncoder, morphologicalFeatures, textureFeature
 from termcolor import colored
 from tifffile import imread
 from utils import fs_dir_params
+
+GEOMETRY_FILE_MATCHING_PATTERN='*_starconvexGeometry.json'
 
 # Round float to n significant figures
 def round_to_n(x, n):
@@ -37,8 +38,8 @@ def remove_suffix(text, suffix):
 
 def findImageFilesForTextureFeatureComputation(detailsFileName):
     
-    #detailsFileName: e.g., .../Sec3HnE/StarDist3DOut/tile__H014_V014.tif_.pickle
-    baseFilePath = remove_suffix(detailsFileName, '_.pickle')    
+    #detailsFileName: e.g., .../Sec3HnE/StarDist3DOut/tile__H014_V014.tif_starconvexGeometry.json
+    baseFilePath = remove_suffix(detailsFileName, GEOMETRY_FILE_MATCHING_PATTERN[1:])    
     
     #baseFilePath: e.g., .../Sec3HnE/StarDist3DOut/tile__H014_V014.tif
     dataBasePath = os.path.split(os.path.split(baseFilePath)[0])[0]
@@ -49,8 +50,8 @@ def findImageFilesForTextureFeatureComputation(detailsFileName):
     #dataBasePath: e.g., .../Sec3HnE/
     originalImageFileName = os.path.join(dataBasePath, 'TIFFtiles', os.path.split(textureFileBasename)[1])
     
-    if baseFilePath.endswith('_seg.npy.pickle'):
-        labelImageFileName = remove_suffix(baseFilePath, '_seg.npy.pickle') + '_cp_masks.tif'
+    if baseFilePath.endswith(GEOMETRY_FILE_MATCHING_PATTERN[1:]):
+        labelImageFileName = remove_suffix(baseFilePath, GEOMETRY_FILE_MATCHING_PATTERN[1:]) + '_cp_masks.tif'
     #For StarDist
     else:   
         labelImageFileName = baseFilePath + '_LABELS.tif'
@@ -66,7 +67,7 @@ def main(argv):
         and morphological, textural and contextual features from nucleus geometry and DAPI channel.')
     
     parser.add_argument('--inDir', metavar='inputDir', type=fs_dir_params.readable_dir, 
-            help = 'Input directory with segmentation geometry (pickle) and textures.',
+            help = 'Input directory with segmentation geometry (`_seg.json`) and textures.',
             default = os.path.join(os.getcwd() , 'sampleResults','Sec3HnE', 'StarDist3DOut'))
     parser.add_argument('--outDir', metavar='outputDir', type=fs_dir_params.writeable_dir,
             help = 'Output directory for geometry (gltf format) and computed features (json format).',
@@ -85,7 +86,7 @@ def main(argv):
     args = parser.parse_args()
     
     print('Extracting nucleus features and generating nucleus meshes.')
-    print('Searching geomtry data in', os.path.join(args.inDir, '*.pickle'))
+    print('Searching geomtry data in', os.path.join(args.inDir, GEOMETRY_FILE_MATCHING_PATTERN))
     print('Using tile arrangment metadata in: ', args.tileFile.name)
     print('Computing Haralick features: ', args.computeHaralick)
 
@@ -115,28 +116,29 @@ def main(argv):
     
     print(colored('Using axial anisotropy factor: ' + str(zAnisotropy), 'yellow'))
         
-    detailsFiles = glob(os.path.join(args.inDir, '*.pickle'))
-    for detailsFile in detailsFiles:
-        with open(detailsFile, 'rb') as f:          
-            print('Generating mesh and features. Processing file: ', detailsFile)                        
+    geometryFiles = glob(os.path.join(args.inDir, GEOMETRY_FILE_MATCHING_PATTERN)) 
+    print(f"Geometry files in {args.inDir} to process: {geometryFiles}")
+    for geometryFile in geometryFiles:
+        with open(geometryFile, 'rb') as f:          
+            print('Generating mesh and features. Processing file: ', geometryFile)                        
             # 1) Generate and store gltf formatted geometry
-            gltf_path = os.path.join(args.outDir , os.path.split(detailsFile)[1] + '_.gltf')
-            bin_path = os.path.join(args.outDir , os.path.split(detailsFile)[1] + '_.bin')
+            gltf_path = os.path.join(args.outDir , os.path.split(geometryFile)[1] + '_.gltf')
+            bin_path = os.path.join(args.outDir , os.path.split(geometryFile)[1] + '_.bin')
 
-            nucleusGeometry = pickle.load(f)          
+            nucleusGeometry = json.load(f)          
             #zAnisotropyReverseTransform = np.array([[1/zAnisotropy,0,0],[0,1,0],[0,0,1]])
             zAnisotropyReverseTransform =  np.array([[0,1/zAnisotropy,0],[0,0,1],[1,0,0]])  #OK 
            
-            starCenters = np.dot(nucleusGeometry['points'], zAnisotropyReverseTransform)
+            starCenters = np.dot(np.array(nucleusGeometry['points']), zAnisotropyReverseTransform)
           
-            ray_verts = np.dot(nucleusGeometry['rays_vertices'], zAnisotropyReverseTransform)
-            ray_dists = nucleusGeometry['dist']
+            ray_verts = np.dot(np.array(nucleusGeometry['rays_vertices']), zAnisotropyReverseTransform)
+            ray_dists = np.array(nucleusGeometry['dist'])
             
             vertex_data, index_data = gltfEncoder.GLTFstoreGeneratedMesh(starCenters, \
-                ray_dists, ray_verts,nucleusGeometry['rays_faces'])
+                ray_dists, ray_verts,np.array(nucleusGeometry['rays_faces']))
                                       
             nucleusFeaturesStruct = {}
-            segmentationConfidence = nucleusGeometry['prob']
+            segmentationConfidence = np.array(nucleusGeometry['prob'])
             nucleusFeaturesStruct['segmentationConfidence'] = round_floats(segmentationConfidence.tolist())
             document, buffers = gltfEncoder.stardist3d_to_gltf(vertex_data, index_data, gltf_path, bin_path)
             gltfEncoder.saveGLTF(gltf_path, bin_path, document, buffers)
@@ -176,13 +178,14 @@ def main(argv):
             nucleusFeaturesStruct['mainAxisIndices'] = mainAxisIndices           
             nucleusFeaturesStruct['longestAxisIndices'] = longestAxisIndices
             
-            features_file_path = os.path.join(args.outDir , os.path.split(detailsFile)[1] + '_.json')
-            
+            features_file_path = os.path.join(args.outDir , os.path.split(geometryFile)[1].removesuffix(GEOMETRY_FILE_MATCHING_PATTERN[1:]))
+            # e.g.: args.outDir+'/'+'tile__H002_V001_CELLPOSE-LABELS'
+
             # 3) Compute/store texture features: 
             #       textural: Haralick, Punctateness histogram
 
             # TODO This can be made more robust by storing/retrieving paths in/from tileArrangements.json.
-            originalImageFilePath, labelImageFilePath = findImageFilesForTextureFeatureComputation(detailsFile)
+            originalImageFilePath, labelImageFilePath = findImageFilesForTextureFeatureComputation(geometryFile)
             if not (os.path.isfile(originalImageFilePath) and os.path.isfile(labelImageFilePath)):
                 print('Searching for: ' + originalImageFilePath + ' and ' + labelImageFilePath, end = ' --> ')  
                 print ('Cannot open source image or label image file. \
@@ -191,7 +194,7 @@ def main(argv):
 
                 print('Computing texture features, using files ' + originalImageFilePath + \
                     ' ' + labelImageFilePath, end = ' ')                
-                textureFeatures_file_path = os.path.join(args.outDir , os.path.split(detailsFile)[1] + '_textureFeatures.json')
+                textureFeatures_file_path = os.path.join(args.outDir , os.path.split(geometryFile)[1] + '_textureFeatures.json')
                 
                 textureFeaturesStruct = {}                     
                 
@@ -237,7 +240,7 @@ def main(argv):
                                                     contextFeatureArray = neighborhoodFeatures)
 
             neighborhoodFeatures_file_path = os.path.join(args.outDir , \
-                os.path.split(detailsFile)[1] + '_neighborhoodFeatures.json')
+                os.path.split(geometryFile)[1] + '_neighborhoodFeatures.json')
             neighborhoodFeaturesStruct = {}   
             if args.separateFeatureFiles:                        
                 neighborhoodFeaturesStruct['concatenatedNeighborhoodFeatures'] = round_floats(neighborhoodFeatures)
