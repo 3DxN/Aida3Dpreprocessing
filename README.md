@@ -82,6 +82,13 @@ e.g.,
 python src/proximityAnalysis/plotRatios.py pct_cd8_2026_02_19-11_24_40.json pct_gh2ax_2026_02_19-10_55_23.json mean_intensity_gh2ax_2026_02_19-11_24_40.json -c control treated -p pdf
 ```
 
+7. Generate image data for visualisation in AIDA-3D
+```
+python src/tiling2D/stitch2DTiles.py   data/features/tileArrangement.json [OUTPUT_PATH] --hne-dir data/TIFFtiles.ERASE --signal-dir data/CellposeSegmentations --save-stitched-webp
+```
+Parameter `save-stitched-webp` writes output to `webp` format as well as `dzi`. Useful for inspection without dzi viewer.
+
+
 ## Snakemake workflow
 
 Use the Snakemake pipeline to run the full workflow from a single config file.
