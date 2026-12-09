@@ -3,7 +3,6 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import os
 import time
-# from matplotlib import pyplot as plt
 import matplotlib
 matplotlib.use('Agg')
 from datetime import datetime
@@ -25,7 +24,6 @@ warnings.filterwarnings("ignore", message=".*GLCM is symmetrical.*", category=Us
 print('STARTING THE ANALYSIS')
 start_time0 = time.time()
 start_time = time.time()
-################# parse arguments ##########################
 
 print('Applying configuration...')
 print('Using segmentation masks in ', SEGMENTATION_PATH)
@@ -39,7 +37,6 @@ timestampstring = datetime.now().strftime("%Y_%m_%d-%H_%M_%S")
 PCT_GH2AX_FILE = f'pct_gh2ax_{timestampstring}.json'
 PCT_CD8_FILE = f'pct_cd8_{timestampstring}.json'
 MEAN_INTENSITY_GH2AX_FILE = f'mean_intensity_gh2ax_{timestampstring}.json'
-################# gh2ax analysis ###########################
 
 print('Starting gammaH2AX and CD8 analysis...')
 print('')
@@ -73,9 +70,6 @@ for idx, treatmentClass in enumerate(CLASSES):
         segmentation = tifffile.imread(segmentationFilePath)
         print(f'USING SEGMENTATION MASK: {segmentationFilePath = } with # unique cell labels = {len(np.unique(segmentation))}')
 
-        # print(os.path.join(DIR, c, raw_file))
-        # img = tifffile.imread(os.path.join(RAW_IMAGE_PATH[idx], raw_file[:-4] + '.tiff'))
-        # print(os.path.join(RAW_IMAGE_PATH[idx], raw_file))
         start_time = time.time()
         ims_file = ims_reader(os.path.join(RAW_IMAGE_PATH[idx], raw_file))
         elapsed_time = time.time() - start_time
@@ -87,11 +81,8 @@ for idx, treatmentClass in enumerate(CLASSES):
         ## They will become the masks using each threshold's value
         gh2ax = img[1, :, :, :]
         cd8 = img[0, :, :, :]
-        #print(f'gh2ax shape: {gh2ax.shape}')
-        #print(f'cd8 shape: {cd8.shape}')
 
         start_time = time.time()
-        ## Generating masks for gh2ax and cd8
         gh2ax_ctr += 1
         gh2ax_mask = gh2ax > gH2AX_threshold[idx]
 
@@ -102,10 +93,8 @@ for idx, treatmentClass in enumerate(CLASSES):
         elapsed_time = time.time() - start_time
         print(f'GENERATED MASKS OF cd8 in {elapsed_time} seconds.')
 
-        ## segmentation_masked => gh2ax mask with decent intensity
         segmentation_masked = segmentation * gh2ax_mask
         ## segmentation_cd8 => dilation and erosion boundary computation for cd8 segmentation
-        ## Does this funcdtion taking too long to compute?
         start_time = time.time()
         
         segmentation_cd8 = get_cd8_segmentation_by_dilation(segmentation, cd8_mask)
@@ -118,7 +107,6 @@ for idx, treatmentClass in enumerate(CLASSES):
         tifffile.imwrite(SEGMENTATION_FILENAME,segmentation)
         tifffile.imwrite(CD8_SEGMENTATION_FILENAME,segmentation_cd8)
 
-        ## Serial processing ROI labels in chunk
         segmentationMaskElements = np.unique(segmentation_masked)
         print(f"SERIALLY PROCESSING WITH  gH2AX__pixel_count_threshold with # unique labels in segmentation_masked: {len(segmentationMaskElements)}")
         start_time = time.time()
@@ -131,14 +119,12 @@ for idx, treatmentClass in enumerate(CLASSES):
         elapsed_time = time.time() - start_time
         print(f'PROCESSED gH2AX__pixel_count_threshold in: {elapsed_time} seconds')
 
-        ## Processing in parallel in batch
         print('FEATURE CALCULATION: ', end='')
         print(f'Number of unique labels in segmentation_masked: {len(np.unique(segmentation_masked))}')
         start_time = time.time()
         segmentation_gh2ax = np.zeros(segmentation.shape)
         tasks = []
         unique_labels = np.unique(segmentation_masked)
-        # Collect tasks for parallel processing
         for lbl in tqdm(unique_labels):
             if lbl == 0:
                 continue
@@ -147,18 +133,14 @@ for idx, treatmentClass in enumerate(CLASSES):
             mean_intensity_gh2ax[treatmentClass].append((gh2ax * roi).sum() / np.count_nonzero(roi))
             tasks.append((gh2ax, roi, lbl))
         print('Tasks gathering is finished')
-        # Process in parallel
-        # Optimize n_jobs parameter by getting the number of available CPU cores
         n_jobs = os.cpu_count() // 2
         print(f'os.cpu_count: {os.cpu_count()}, n_jobs: {n_jobs}')
 
         print('PARALLEL FEATURE PROCESSING in ...', end='')
-        # Process in parallel using joblib
         results = Parallel(n_jobs=n_jobs)(delayed(compute_features_for_roi)(t[0], t[1], t[2]) for t in tqdm(tasks))
         elapsed_time = time.time() - start_time
         print(f' {elapsed_time} seconds')
 
-        # Finding neighbors and writing results to file
         print('PARALLEL PROCESSING: FIND NEIGHBORS ', end='')
         start_time = time.time()
         neighbor_tasks = [(lbl, segmentation_masked) for lbl, _ in results]
@@ -169,7 +151,6 @@ for idx, treatmentClass in enumerate(CLASSES):
         print(f'SAVING RESULTS TO {GENERATED_FEATURE_FILE} ', end='')
         start_time = time.time()
         for (lbl_feature, props), (lbl_neighbor, neighbors) in zip(results, neighbor_results):
-            # print(f'lbl_feature: {lbl_feature}, lbl_neighbor: {lbl_neighbor}')
             assert lbl_feature == lbl_neighbor, 'lbl_feature and lbl_neighbor are different'
             line = f"{segmentation_file},{lbl_feature},{','.join(map(str, props))}"
             line += f",{','.join(map(str, neighbors[0]))}\n"
@@ -184,7 +165,6 @@ for idx, treatmentClass in enumerate(CLASSES):
         print(f'WROTE GH2AX image to: {GH2AX_IMAGE_FILE}')
         print(f'WROTE CD8 image to: {CD8_IMAGE_FILE}')
 
-        # Append computed features to json files
         ORIGINAL_FEATURE_FILE = os.path.join(SEGMENTATION_PATH[idx], 'Cellpose3DGeometryAndFeatures', 'tile__H%03d_V%03d.tif_CELLPOSE-LABELS_seg.npy.pickle_.json' % (col,row))
         UPDATED_FEATURE_FILE = os.path.join(SEGMENTATION_PATH[idx], 'Cellpose3DGeometryAndFeatures', 'tile__H%03d_V%03d.tif_CELLPOSE-LABELS_seg.npy.pickle_w_gh2ax.json' % (col,row))
         try:
@@ -198,7 +178,6 @@ for idx, treatmentClass in enumerate(CLASSES):
                 CD8_vector[int(cellidx)-1] = 1
             json_data['is_gH2AX'] = gH2AX_vector
             json_data['is_CD8'] = CD8_vector
-            # print(len(np.unique(segmentation)), len(json_data['segmentationConfidence']))
             with open(UPDATED_FEATURE_FILE) as updatedFeatureFile:
                 json.dump(json_data, updatedFeatureFile)
         except FileNotFoundError:
@@ -207,7 +186,6 @@ for idx, treatmentClass in enumerate(CLASSES):
         pct_cd8[treatmentClass].append((len(np.unique(segmentation_cd8))-1)/(len(np.unique(segmentation))-1))
         pct_gh2ax[treatmentClass].append((len(np.unique(segmentation_masked))-1)/(len(np.unique(segmentation))-1))
 
-    # print(gh2ax_sum/gh2ax_ctr)
     featureFile.close()
 
 print(f'CELL ANALYSIS COMPLETED IN {time.time() - start_time0} seconds')
