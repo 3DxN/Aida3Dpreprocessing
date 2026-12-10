@@ -19,6 +19,7 @@ def get_bounding_boxes(image):
 	return bboxes
 
 # gateway functions to compute features for roi using in parallel
+# Parallelize neighbor finding
 def numbers_of_neighbors_within_radius(lbl, gh2ax_segmentation, cd8_segmentation, radii):
     if lbl == 0:
         return None
@@ -30,7 +31,7 @@ def find_neighbors(lbl, segmentation_masked):
     return lbl, neighbors
 
 def compute_features_for_roi(img, roi, lbl):
-    props = get_features(img, roi).flatten()
+    props = compute_glcm_features(img, roi).flatten()
     return lbl, props
 
 def process_gH2AX(segmentation_masked_chunk, labels_chunk, threshold):
@@ -43,8 +44,7 @@ def process_gH2AX(segmentation_masked_chunk, labels_chunk, threshold):
             results.append((lbl, None))
     return results
    
-# compute glcm features
-def get_features(img, roi):
+def compute_glcm_features(img, roi):
     # To prevent memory errors caused by high dynamic range, this section
     # normalizes the image intensities using the Z-score method. The statistics
     # (mean and standard deviation) are calculated *only* from the voxels
@@ -66,6 +66,7 @@ def get_features(img, roi):
     if std_roi > 1e-6:
         img = (img - mean_roi) / std_roi
     else:
+        # Center the image without scaling when the ROI standard deviation is near zero.
         img = img - mean_roi
     
     print(f"DEBUG: Image normalized using ROI mean={mean_roi:.2f}, std={std_roi:.2f}")
@@ -86,17 +87,18 @@ def get_features(img, roi):
 def get_neighbors(lbl, img, img2=None, radius=[64]):
 	roi = img==lbl
 
-	zc,yc,xc = ndimage.measurements.center_of_mass(roi)
+	z_centroid,y_centroid,x_centroid = ndimage.measurements.center_of_mass(roi)
 
+	# Create a 3D coordinate grid for the spherical neighborhood.
 	z,y,x = np.mgrid[0:img.shape[0]:1, 0:img.shape[1]:1, 0:img.shape[2]:1]
 
 	neighbors = []
 	for r in radius:
-		mask = np.sqrt((z - zc)**2 + (y - yc)**2 + (x - xc)**2)
-		mask[mask > r] = 0
-		mask[mask > 0] = 1
+		circular_mask = np.sqrt((z - z_centroid)**2 + (y - y_centroid)**2 + (x - x_centroid)**2)
+		circular_mask[circular_mask > r] = 0
+		circular_mask[circular_mask > 0] = 1
 
-		neighborhood = (img if img2 is None else img2)*mask
+		neighborhood = (img if img2 is None else img2)*circular_mask
 		if img2 is None:
 			neighborhood[neighborhood==lbl] = 0
 
@@ -111,6 +113,8 @@ Note: Search restricted to segmentation labels actually identified as correspond
 """
 def get_neighbors_by_centroids(im1, im2, radius=[64]):
 
+	#im1_bboxes=get_bounding_boxes(im1)
+	#im2_bboxes=get_bounding_boxes(im2)	
 
 	regions1 = regionprops(label(im1)) 
 	regions2 = regionprops(label(im2))
@@ -143,6 +147,32 @@ def get_neighbors_by_centroids(im1, im2, radius=[64]):
 
 
 
+	"""
+	roi = im1==lbl
+
+	# get centroid
+	zc,yc,xc = ndimage.measurements.center_of_mass(roi)
+
+	# draw sphere with given radius
+	z,y,x = np.mgrid[0:im1.shape[0]:1, 0:im1.shape[1]:1, 0:im1.shape[2]:1]
+
+	neighbors = []
+	for r in radius:
+		mask = np.sqrt((z - zc)**2 + (y - yc)**2 + (x - xc)**2)
+		mask[mask > r] = 0
+		mask[mask > 0] = 1
+
+		# use circle as mask
+		neighborhood = (im1 if im2 is None else im2)*mask
+		if im2 is None:
+			neighborhood[neighborhood==lbl] = 0
+
+		# return neighbors
+		#neighbors.append(len(np.unique(neighborhood)))
+		neighbors.append(np.unique(neighborhood))
+
+	return neighbors
+	"""
 
 
 
@@ -151,7 +181,11 @@ def get_cd8_segmentation_by_dilation(segmentation, cd8_mask):
 	cd8_nuclei_segmentation = segmentation.copy()
 	labelIDs = np.unique(segmentation)
 	print(f'CD8 analysis with segmentation label image. Number of segments: {len(labelIDs)-1}')
+	## Faster version of function `get_cd8_segmentation_by_dilation`. 
+	## 500x speed up by restricting morphological ops to neighborhood of labels.
 	# INPUT: semantic segmentation label map, CD8 mask (thresholded CD8 image)
+	# OUTPUT: - list of labels, where there is sufficient overlap between label envelope (i.e., CD8 positive) 
+	#		  - label image retaining only segments where CD8 is positive
 	retainedLabels = []	
 	
 	props = regionprops(segmentation)
@@ -163,7 +197,7 @@ def get_cd8_segmentation_by_dilation(segmentation, cd8_mask):
 
 	for lbl in labelIDs[1:]: # Value 0 corresponds to background label (by convention)
 		# Crop segmentation by bounding box, then extend for dilation
-		DL = 3
+		DL = 3 #DILATION_RANGE
 		
 		bbox = bboxes[lbl]
 		dilated_bbox = (bbox[0]-DL,bbox[1]-DL,bbox[2]-DL,bbox[3]+DL,bbox[4]+DL,bbox[5]+DL)
@@ -180,7 +214,7 @@ def get_cd8_segmentation_by_dilation(segmentation, cd8_mask):
 		roi = segmentation_crop_with_margin==lbl
 		
 		if segmentation_crop_with_margin.size == 0:
-			pass
+			pass #continue
 		roi_dilated = binary_dilation(roi, iterations=3)
 		roi_eroded = binary_erosion(roi, iterations=3)
 		roi_boundary = np.logical_xor(roi_dilated,roi_eroded)
@@ -189,8 +223,9 @@ def get_cd8_segmentation_by_dilation(segmentation, cd8_mask):
 		if roi_boundary_count == 0: # avoid div0
 			continue 
 		overlap = np.count_nonzero(cd8_roi)/roi_boundary_count
+		###print(overlap, end=' ')
 		if overlap > cd8_dapi_box_overlap_threshold:
-			print(f"Label retained: {lbl}")
+			print(f"Label retained: {lbl}")  # Labels to retain for the CD8 segment image!
 			retainedLabels.append(lbl)
 	
 	# Generate segmentation label image where only `retainedLabels` values are present		
