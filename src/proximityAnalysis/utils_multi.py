@@ -31,7 +31,7 @@ def find_neighbors(lbl, segmentation_masked):
     return lbl, neighbors
 
 def compute_features_for_roi(img, roi, lbl):
-    props = get_features(img, roi).flatten()
+    props = compute_glcm_features(img, roi).flatten()
     return lbl, props
 
 def process_gH2AX(segmentation_masked_chunk, labels_chunk, threshold):
@@ -44,19 +44,15 @@ def process_gH2AX(segmentation_masked_chunk, labels_chunk, threshold):
             results.append((lbl, None))
     return results
    
-# compute glcm features
-def get_features(img, roi):
-	# --- START: Added Image Normalization Algorithm ---
+def compute_glcm_features(img, roi):
     # To prevent memory errors caused by high dynamic range, this section
     # normalizes the image intensities using the Z-score method. The statistics
     # (mean and standard deviation) are calculated *only* from the voxels
     # within the provided Region of Interest (ROI) to ensure that the
     # normalization is relevant to the tissue being analyzed.
 
-    # 1. Extract the intensity values from the voxels within the ROI mask.
     roi_voxels = img[roi > 0]
 
-    # 2. Calculate the mean and standard deviation of the ROI voxels.
     # This check prevents errors if the ROI is unexpectedly empty.
     if roi_voxels.size > 0:
         mean_roi = np.mean(roi_voxels)
@@ -65,28 +61,20 @@ def get_features(img, roi):
         mean_roi = 0
         std_roi = 1.0 # Avoid division by zero in the unlikely case of an empty ROI
 
-    # 3. Apply the Z-score normalization to the entire image array.
     # We check if std_roi is close to zero to avoid division by zero errors,
     # which can happen if the ROI contains voxels of a single intensity value.
     if std_roi > 1e-6:
-        # The original img_array is overwritten with the normalized version.
         img = (img - mean_roi) / std_roi
     else:
-        # If standard deviation is zero, all values are the mean.
-        # The normalized image becomes an array of zeros.
+        # Center the image without scaling when the ROI standard deviation is near zero.
         img = img - mean_roi
     
     print(f"DEBUG: Image normalized using ROI mean={mean_roi:.2f}, std={std_roi:.2f}")
-    # --- END: Added Image Normalization Algorithm ---
 
     img = sitk.GetImageFromArray(img, isVector=True)
     roi = sitk.GetImageFromArray(roi.astype(int), isVector=True)
     g = glcm(inputImage=img, inputMask=roi, distances=[1,3,5,7], dirs=[1,2,3,4,5,6,7,8], normed=False, bins=256)
     g.enableAllFeatures()
-# edits on 07/28/25  See email from Gefei on 7/25/25
-#g.execute()
-    # compute props
-#	props = [g.getAutocorrelationFeatureValue(), g.getClusterProminenceFeatureValue(), g.getContrastFeatureValue(), g.getCorrelationFeatureValue(), g.getJointEnergyFeatureValue(), g.getIdFeatureValue()]
     try:
         g.execute()
     except:
@@ -99,25 +87,21 @@ def get_features(img, roi):
 def get_neighbors(lbl, img, img2=None, radius=[64]):
 	roi = img==lbl
 
-	# get centroid
-	zc,yc,xc = ndimage.measurements.center_of_mass(roi)
+	z_centroid,y_centroid,x_centroid = ndimage.measurements.center_of_mass(roi)
 
-	# draw sphere with given radius
+	# Create a 3D coordinate grid for the spherical neighborhood.
 	z,y,x = np.mgrid[0:img.shape[0]:1, 0:img.shape[1]:1, 0:img.shape[2]:1]
 
 	neighbors = []
 	for r in radius:
-		mask = np.sqrt((z - zc)**2 + (y - yc)**2 + (x - xc)**2)
-		mask[mask > r] = 0
-		mask[mask > 0] = 1
+		circular_mask = np.sqrt((z - z_centroid)**2 + (y - y_centroid)**2 + (x - x_centroid)**2)
+		circular_mask[circular_mask > r] = 0
+		circular_mask[circular_mask > 0] = 1
 
-		# use circle as mask
-		neighborhood = (img if img2 is None else img2)*mask
+		neighborhood = (img if img2 is None else img2)*circular_mask
 		if img2 is None:
 			neighborhood[neighborhood==lbl] = 0
 
-		# return neighbors
-		#neighbors.append(len(np.unique(neighborhood)))
 		neighbors.append(np.unique(neighborhood))
 
 	return neighbors
@@ -191,52 +175,6 @@ def get_neighbors_by_centroids(im1, im2, radius=[64]):
 	"""
 
 
-"""
-# Superseeded by `get_cd8_segmentation_by_dilation`
-
-from concurrent.futures import ProcessPoolExecutor
-
-def process_chunk(chunk, segmentation, cd8_mask, cd8_dapi_box_overlap_threshold):
-	results = []
-	#print(f'{chunk=}')
-	for lbl in chunk:
-		if lbl == 0:
-			continue
-		roi = segmentation == lbl
-		roi_dilated = binary_dilation(roi, iterations=3)
-		roi_eroded = binary_erosion(roi, iterations=3)
-		roi_boundary = np.logical_xor(roi_dilated, roi_eroded)
-		cd8_roi = cd8_mask * roi_boundary
-		cover = np.count_nonzero(cd8_roi) / np.count_nonzero(roi_boundary)
-		if cover < cd8_dapi_box_overlap_threshold:
-			results.append((lbl, 0))
-		else:
-			results.append((lbl, lbl))
-	return results
-
-
-def get_cd8_segmentation_by_dilation(segmentation, cd8_mask, num_chunks=16):
-	cd8_nuclei_segmentation = segmentation.copy()
-	unique_labels = np.unique(segmentation)
-
-	print(f'Number of unique labels: {len(unique_labels)}')
-
-	chunks = np.array_split(unique_labels, num_chunks)
-
-	with ProcessPoolExecutor() as executor:
-		futures = [executor.submit(process_chunk, chunk, segmentation, cd8_mask, cd8_dapi_box_overlap_threshold) for
-		           chunk in tqdm(chunks)]
-		results = []
-		for future in futures:
-			results.extend(future.result())
-
-	for lbl, result in results:
-		if lbl is not None:
-			cd8_nuclei_segmentation[segmentation == lbl] = result
-
-	return cd8_nuclei_segmentation
-
-"""
 
 
 def get_cd8_segmentation_by_dilation(segmentation, cd8_mask):
